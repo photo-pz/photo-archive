@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f7f5">
+<title>PHOTO ARCHIVE</title>
+<style>
+:root{--bg:#f7f7f5;--fg:#171717;--muted:#777;--line:#e5e5e2;--card:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:Arial,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+header{max-width:1180px;margin:auto;padding:42px 28px 24px}
+.kicker{font-size:10px;letter-spacing:.22em;color:var(--muted)}
+h1{font-size:clamp(28px,5vw,46px);font-weight:500;letter-spacing:.08em;margin:10px 0 6px}
+.sub{font-size:11px;letter-spacing:.12em;color:var(--muted)}
+.toolbar{max-width:1180px;margin:auto;padding:0 28px 22px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.filter{border:1px solid var(--line);background:transparent;padding:8px 13px;border-radius:99px;font-size:11px;cursor:pointer;color:var(--fg)}
+.filter.active{background:var(--fg);color:white;border-color:var(--fg)}
+main{max-width:1180px;margin:auto;padding:0 28px 70px}
+.grid{columns:4 190px;column-gap:14px}
+.tile{break-inside:avoid;margin:0 0 18px;display:block;text-decoration:none;color:inherit}
+.tile img{display:block;width:100%;height:auto;background:#e9e9e6;border-radius:2px;min-height:100px;object-fit:cover}
+.tile .meta{padding:8px 1px 0}
+.tile .name{font-size:11px;letter-spacing:.04em}
+.tile .tag{font-size:10px;color:var(--muted);margin-top:4px}
+.empty{padding:50px 10px;text-align:center;color:var(--muted);font-size:12px}
+footer{border-top:1px solid var(--line);padding:22px 28px;color:var(--muted);font-size:10px;letter-spacing:.1em;text-align:center}
+.admin-wrap{max-width:1180px;margin:0 auto 60px;padding:0 28px}
+.admin-toggle{border:0;background:none;color:var(--muted);font-size:11px;text-decoration:underline;cursor:pointer;padding:8px 0}
+.admin{display:none;border:1px solid var(--line);background:var(--card);padding:18px;margin-top:10px;max-width:620px}
+.admin.open{display:block}
+.admin h2{font-size:14px;font-weight:500;margin:0 0 14px}
+form{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+form label{font-size:10px;color:var(--muted);display:flex;flex-direction:column;gap:5px}
+form input,form select{width:100%;padding:10px;border:1px solid var(--line);background:white;color:var(--fg);font:inherit;font-size:12px;border-radius:0}
+.wide{grid-column:1/-1}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.actions button{padding:9px 13px;border:1px solid var(--fg);background:var(--fg);color:white;font-size:11px;cursor:pointer}
+.actions button.secondary{background:white;color:var(--fg);border-color:var(--line)}
+.note{font-size:10px;line-height:1.7;color:var(--muted);margin:12px 0 0}
+.status{font-size:11px;color:#38734b;margin-top:10px;min-height:15px}
+@media(max-width:650px){header{padding:30px 18px 20px}.toolbar{padding:0 18px 18px}main{padding:0 18px 50px}.grid{columns:2 130px;column-gap:10px}.tile{margin-bottom:13px}.admin-wrap{padding:0 18px}form{grid-template-columns:1fr}.wide{grid-column:auto}}
+</style>
+</head>
+<body>
+<header>
+  <div class="kicker">CAMERA / LENS / PHOTOGRAPHY</div>
+  <h1>PHOTO ARCHIVE</h1>
+  <div class="sub">A COLLECTION OF PHOTOGRAPHIC INSPIRATION</div>
+</header>
+<nav class="toolbar" id="filters" aria-label="カテゴリー"></nav>
+<main><section class="grid" id="gallery"></section></main>
+<section class="admin-wrap">
+  <button class="admin-toggle" id="toggleAdmin" type="button">＋ ADD SAMPLE</button>
+  <div class="admin" id="admin">
+    <h2>作例を追加</h2>
+    <form id="addForm">
+      <label>画像URL<input name="image" type="url" placeholder="https://pbs.twimg.com/..." required></label>
+      <label>元のX投稿URL<input name="post" type="url" placeholder="https://x.com/..." required></label>
+      <label>タイトル（任意）<input name="title" type="text" placeholder="Portrait / Night"></label>
+      <label>カテゴリー<select name="category"><option>PORTRAIT</option><option>COSPLAY</option><option>NIGHT</option><option>LANDSCAPE</option><option>STREET</option><option>OTHER</option></select></label>
+      <label class="wide">カメラ・レンズ情報（任意）<input name="gear" type="text" placeholder="Canon EOS RP / RF50mm F1.8"></label>
+    </form>
+    <div class="actions">
+      <button id="addButton" type="button">このブラウザで追加</button>
+      <button class="secondary" id="exportButton" type="button">公開用データをダウンロード</button>
+    </div>
+    <p class="note">画像は再アップロードせず、入力した画像URLを参照します。追加内容はまずこのブラウザ内に保存されます。全員に公開するには「公開用データをダウンロード」で data.json を取得し、サイト内の data.json と入れ替えて再公開してください。Xの投稿URLだけから画像URLを自動取得する機能は含みません。</p>
+    <div class="status" id="status" aria-live="polite"></div>
+  </div>
+</section>
+<footer>PHOTO ARCHIVE · CURATED LINKS TO ORIGINAL POSTS</footer>
+<script>
+const gallery = document.getElementById('gallery');
+const filters = document.getElementById('filters');
+const statusEl = document.getElementById('status');
+let items = [];
+let selected = 'ALL';
+const categories = ['ALL','PORTRAIT','COSPLAY','NIGHT','LANDSCAPE','STREET','OTHER'];
+
+function safeUrl(value) {
+  try { const u = new URL(value); return ['https:','http:'].includes(u.protocol) ? u.href : null; }
+  catch { return null; }
+}
+function renderFilters() {
+  filters.innerHTML = '';
+  categories.forEach(cat => {
+    const b = document.createElement('button');
+    b.className = 'filter' + (selected === cat ? ' active' : '');
+    b.textContent = cat;
+    b.type = 'button';
+    b.onclick = () => { selected = cat; renderFilters(); renderGallery(); };
+    filters.appendChild(b);
+  });
+}
+function renderGallery() {
+  gallery.innerHTML = '';
+  const visible = items.filter(x => selected === 'ALL' || x.category === selected);
+  if (!visible.length) {
+    const p = document.createElement('div'); p.className='empty';
+    p.textContent = '作例はまだ登録されていません。';
+    gallery.appendChild(p); return;
+  }
+  visible.forEach(item => {
+    const post = safeUrl(item.post), image = safeUrl(item.image);
+    if (!post || !image) return;
+    const a = document.createElement('a');
+    a.className='tile'; a.href=post; a.target='_blank'; a.rel='noopener noreferrer';
+    const img = document.createElement('img');
+    img.src=image; img.alt=item.title || 'Photo sample'; img.loading='lazy';
+    img.onerror=()=>{img.style.display='none';};
+    const meta=document.createElement('div'); meta.className='meta';
+    if(item.title){const t=document.createElement('div');t.className='name';t.textContent=item.title;meta.appendChild(t);}
+    if(item.gear){const g=document.createElement('div');g.className='tag';g.textContent=item.gear;meta.appendChild(g);}
+    a.append(img,meta); gallery.appendChild(a);
+  });
+}
+async function load() {
+  try {
+    const r = await fetch('./data.json', {cache:'no-store'});
+    if (r.ok) { const d=await r.json(); if(Array.isArray(d)) items=d; }
+  } catch(e) {}
+  try {
+    const local=JSON.parse(localStorage.getItem('photoArchiveLocal')||'[]');
+    if(Array.isArray(local) && local.length) items=[...items,...local];
+  } catch(e) {}
+  renderFilters(); renderGallery();
+}
+document.getElementById('toggleAdmin').onclick=()=>document.getElementById('admin').classList.toggle('open');
+document.getElementById('addButton').onclick=()=>{
+  const f=document.getElementById('addForm');
+  const d=Object.fromEntries(new FormData(f).entries());
+  if(!safeUrl(d.image)||!safeUrl(d.post)){statusEl.textContent='有効な画像URLと投稿URLを入力してください。';return;}
+  const item={image:safeUrl(d.image),post:safeUrl(d.post),title:d.title.trim(),category:d.category,gear:d.gear.trim()};
+  let local=[];try{local=JSON.parse(localStorage.getItem('photoArchiveLocal')||'[]')}catch(e){}
+  local.push(item);localStorage.setItem('photoArchiveLocal',JSON.stringify(local));
+  items.push(item);renderGallery();statusEl.textContent='追加しました。このブラウザで表示されています。';f.reset();
+};
+document.getElementById('exportButton').onclick=()=>{
+  const data=JSON.stringify(items,null,2);
+  const blob=new Blob([data],{type:'application/json'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download='data.json';a.click();URL.revokeObjectURL(url);
+  statusEl.textContent='data.json をダウンロードしました。公開サイトの data.json と入れ替えてください。';
+};
+load();
+</script>
+</body>
+</html>
