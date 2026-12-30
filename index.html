@@ -18,11 +18,12 @@ h1{font-size:clamp(28px,5vw,46px);font-weight:500;letter-spacing:.08em;margin:10
 .filter.active{background:var(--fg);color:white;border-color:var(--fg)}
 main{max-width:1180px;margin:auto;padding:0 28px 70px}
 .grid{columns:4 190px;column-gap:14px}
-.tile{break-inside:avoid;margin:0 0 18px;display:block;text-decoration:none;color:inherit}
-.tile img{display:block;width:100%;height:auto;background:#e9e9e6;border-radius:2px;min-height:100px;object-fit:cover}
+.tile{break-inside:avoid;margin:0 0 18px;display:block;min-width:0;background:var(--card);border:1px solid var(--line);padding:10px;border-radius:2px}
+.tile blockquote{margin:0!important}
 .tile .meta{padding:8px 1px 0}
 .tile .name{font-size:11px;letter-spacing:.04em}
 .tile .tag{font-size:10px;color:var(--muted);margin-top:4px}
+.tile .open-post{display:inline-block;margin-top:8px;color:var(--muted);font-size:10px;text-decoration:underline}
 .empty{padding:50px 10px;text-align:center;color:var(--muted);font-size:12px}
 footer{border-top:1px solid var(--line);padding:22px 28px;color:var(--muted);font-size:10px;letter-spacing:.1em;text-align:center}
 .admin-wrap{max-width:1180px;margin:0 auto 60px;padding:0 28px}
@@ -39,7 +40,8 @@ form input,form select{width:100%;padding:10px;border:1px solid var(--line);back
 .actions button.secondary{background:white;color:var(--fg);border-color:var(--line)}
 .note{font-size:10px;line-height:1.7;color:var(--muted);margin:12px 0 0}
 .status{font-size:11px;color:#38734b;margin-top:10px;min-height:15px}
-@media(max-width:650px){header{padding:30px 18px 20px}.toolbar{padding:0 18px 18px}main{padding:0 18px 50px}.grid{columns:2 130px;column-gap:10px}.tile{margin-bottom:13px}.admin-wrap{padding:0 18px}form{grid-template-columns:1fr}.wide{grid-column:auto}}
+@media(max-width:900px){.grid{columns:3 180px}}
+@media(max-width:650px){header{padding:30px 18px 20px}.toolbar{padding:0 18px 18px}main{padding:0 18px 50px}.grid{columns:2 130px;column-gap:10px}.tile{margin-bottom:13px;padding:7px}.admin-wrap{padding:0 18px}form{grid-template-columns:1fr}.wide{grid-column:auto}}
 </style>
 </head>
 <body>
@@ -55,8 +57,7 @@ form input,form select{width:100%;padding:10px;border:1px solid var(--line);back
   <div class="admin" id="admin">
     <h2>作例を追加</h2>
     <form id="addForm">
-      <label>画像URL<input name="image" type="url" placeholder="https://pbs.twimg.com/..." required></label>
-      <label>元のX投稿URL<input name="post" type="url" placeholder="https://x.com/..." required></label>
+      <label class="wide">元のX投稿URL<input name="post" type="url" placeholder="https://x.com/username/status/123456789" required></label>
       <label>タイトル（任意）<input name="title" type="text" placeholder="Portrait / Night"></label>
       <label>カテゴリー<select name="category"><option>PORTRAIT</option><option>COSPLAY</option><option>NIGHT</option><option>LANDSCAPE</option><option>STREET</option><option>OTHER</option></select></label>
       <label class="wide">カメラ・レンズ情報（任意）<input name="gear" type="text" placeholder="Canon EOS RP / RF50mm F1.8"></label>
@@ -65,7 +66,7 @@ form input,form select{width:100%;padding:10px;border:1px solid var(--line);back
       <button id="addButton" type="button">このブラウザで追加</button>
       <button class="secondary" id="exportButton" type="button">公開用データをダウンロード</button>
     </div>
-    <p class="note">画像は再アップロードせず、入力した画像URLを参照します。追加内容はまずこのブラウザ内に保存されます。全員に公開するには「公開用データをダウンロード」で data.json を取得し、サイト内の data.json と入れ替えて再公開してください。Xの投稿URLだけから画像URLを自動取得する機能は含みません。</p>
+    <p class="note">Xの投稿URLだけで登録できます。投稿の表示にはXの埋め込み機能を使用するため、投稿本文や投稿者名なども表示されます。追加内容はまずこのブラウザ内に保存されます。全員に公開するには「公開用データをダウンロード」で data.json を取得し、GitHubリポジトリ内の data.json と入れ替えてCommitしてください。投稿が削除・非公開になった場合や、X側の仕様・通信環境によっては表示されないことがあります。</p>
     <div class="status" id="status" aria-live="polite"></div>
   </div>
 </section>
@@ -77,18 +78,33 @@ const statusEl = document.getElementById('status');
 let items = [];
 let selected = 'ALL';
 const categories = ['ALL','PORTRAIT','COSPLAY','NIGHT','LANDSCAPE','STREET','OTHER'];
+let widgetScriptRequested = false;
 
-function safeUrl(value) {
-  try { const u = new URL(value); return ['https:','http:'].includes(u.protocol) ? u.href : null; }
-  catch { return null; }
+function safePostUrl(value) {
+  try {
+    const u = new URL(value);
+    if (!['https:','http:'].includes(u.protocol)) return null;
+    if (!['x.com','www.x.com','twitter.com','www.twitter.com','mobile.twitter.com'].includes(u.hostname)) return null;
+    if (!/\/status\/\d+/.test(u.pathname)) return null;
+    return 'https://x.com' + u.pathname;
+  } catch { return null; }
+}
+function loadXWidgets() {
+  if (window.twttr && window.twttr.widgets) { window.twttr.widgets.load(gallery); return; }
+  if (widgetScriptRequested) return;
+  widgetScriptRequested = true;
+  const s = document.createElement('script');
+  s.src = 'https://platform.twitter.com/widgets.js'; s.async = true; s.charset = 'utf-8';
+  s.onload = () => { if (window.twttr && window.twttr.widgets) window.twttr.widgets.load(gallery); };
+  s.onerror = () => { statusEl.textContent = 'Xの埋め込みを読み込めませんでした。通信環境を確認して再読み込みしてください。'; };
+  document.head.appendChild(s);
 }
 function renderFilters() {
   filters.innerHTML = '';
   categories.forEach(cat => {
     const b = document.createElement('button');
     b.className = 'filter' + (selected === cat ? ' active' : '');
-    b.textContent = cat;
-    b.type = 'button';
+    b.textContent = cat; b.type = 'button';
     b.onclick = () => { selected = cat; renderFilters(); renderGallery(); };
     filters.appendChild(b);
   });
@@ -98,22 +114,26 @@ function renderGallery() {
   const visible = items.filter(x => selected === 'ALL' || x.category === selected);
   if (!visible.length) {
     const p = document.createElement('div'); p.className='empty';
-    p.textContent = '作例はまだ登録されていません。';
-    gallery.appendChild(p); return;
+    p.textContent = '作例はまだ登録されていません。'; gallery.appendChild(p); return;
   }
   visible.forEach(item => {
-    const post = safeUrl(item.post), image = safeUrl(item.image);
-    if (!post || !image) return;
-    const a = document.createElement('a');
-    a.className='tile'; a.href=post; a.target='_blank'; a.rel='noopener noreferrer';
-    const img = document.createElement('img');
-    img.src=image; img.alt=item.title || 'Photo sample'; img.loading='lazy';
-    img.onerror=()=>{img.style.display='none';};
+    const post = safePostUrl(item.post);
+    if (!post) return;
+    const card = document.createElement('article'); card.className='tile';
+    const quote = document.createElement('blockquote');
+    quote.className = 'twitter-tweet';
+    quote.setAttribute('data-theme','light');
+    quote.setAttribute('data-conversation','none');
+    const link = document.createElement('a'); link.href=post; link.textContent='Xで投稿を見る';
+    quote.appendChild(link);
+    card.appendChild(quote);
     const meta=document.createElement('div'); meta.className='meta';
     if(item.title){const t=document.createElement('div');t.className='name';t.textContent=item.title;meta.appendChild(t);}
     if(item.gear){const g=document.createElement('div');g.className='tag';g.textContent=item.gear;meta.appendChild(g);}
-    a.append(img,meta); gallery.appendChild(a);
+    const open=document.createElement('a');open.className='open-post';open.href=post;open.target='_blank';open.rel='noopener noreferrer';open.textContent='OPEN ORIGINAL POST';meta.appendChild(open);
+    card.appendChild(meta); gallery.appendChild(card);
   });
+  loadXWidgets();
 }
 async function load() {
   try {
@@ -130,8 +150,9 @@ document.getElementById('toggleAdmin').onclick=()=>document.getElementById('admi
 document.getElementById('addButton').onclick=()=>{
   const f=document.getElementById('addForm');
   const d=Object.fromEntries(new FormData(f).entries());
-  if(!safeUrl(d.image)||!safeUrl(d.post)){statusEl.textContent='有効な画像URLと投稿URLを入力してください。';return;}
-  const item={image:safeUrl(d.image),post:safeUrl(d.post),title:d.title.trim(),category:d.category,gear:d.gear.trim()};
+  const post=safePostUrl(d.post);
+  if(!post){statusEl.textContent='有効なXの投稿URL（x.com/.../status/...）を入力してください。';return;}
+  const item={post,title:d.title.trim(),category:d.category,gear:d.gear.trim()};
   let local=[];try{local=JSON.parse(localStorage.getItem('photoArchiveLocal')||'[]')}catch(e){}
   local.push(item);localStorage.setItem('photoArchiveLocal',JSON.stringify(local));
   items.push(item);renderGallery();statusEl.textContent='追加しました。このブラウザで表示されています。';f.reset();
@@ -141,7 +162,7 @@ document.getElementById('exportButton').onclick=()=>{
   const blob=new Blob([data],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');a.href=url;a.download='data.json';a.click();URL.revokeObjectURL(url);
-  statusEl.textContent='data.json をダウンロードしました。公開サイトの data.json と入れ替えてください。';
+  statusEl.textContent='data.json をダウンロードしました。GitHubの既存 data.json と入れ替えてください。';
 };
 load();
 </script>
